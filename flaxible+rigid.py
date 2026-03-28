@@ -382,6 +382,221 @@ else:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# LAYER DIAGRAM FUNCTION (style like reference image)
+# ═══════════════════════════════════════════════════════════════════════════════
+def make_layer_diagram_flex(results, SN_req, SN_prov, MR_sg):
+    """สร้างรูปหน้าตัดผิวทางลาดยาง แบบเดียวกับภาพตัวอย่าง"""
+    active = [r for r in results if r["use"] and r["D_cm"] > 0]
+    # Add subgrade as last virtual layer
+    all_layers = active + [{"lbl":"ดินพื้นทาง (Subgrade)", "D_cm": 20,
+                             "fill":"#5a3a1a","line":"#8a5a3a","text_col":"#f5d5a0",
+                             "is_sg":True}]
+    for r in active:
+        r["is_sg"] = False
+
+    # Color map per layer css
+    color_map = {
+        "lb-wear": {"fill":"#1a1a1a","line":"#888888"},
+        "lb-bind": {"fill":"#5a8a9a","line":"#4a7a8a"},
+        "lb-base": {"fill":"#7a5a3a","line":"#8a6a4a"},
+        "lb-sub":  {"fill":"#d4a020","line":"#b88a10"},
+        "lb-sel":  {"fill":"#f0e060","line":"#c8b820"},
+    }
+    text_colors = {
+        "lb-wear":"#ffffff","lb-bind":"#ffffff","lb-base":"#ffffff",
+        "lb-sub":"#1a1000","lb-sel":"#1a1800",
+    }
+
+    total_h = sum(r["D_cm"] for r in active) + 20  # +20 for subgrade display
+
+    fig = go.Figure()
+    # canvas size
+    W = 10   # x-axis width (slab occupies 0→6, right annotations 6→10)
+    slab_x0, slab_x1 = 1.5, 7.0
+    arrow_x = 8.2   # x position of dimension arrows
+
+    y_cur = total_h  # start from top
+
+    shapes = []
+    annotations = []
+    d_labels = ["D₁","D₂","D₃","D₄","Dₙ","Subgrade"]
+
+    for i, r in enumerate(all_layers):
+        h = r["D_cm"]
+        y_top = y_cur
+        y_bot = y_cur - h
+
+        if r.get("is_sg"):
+            fc = "#5a3a1a"; lc = "#8a5a3a"; tc = "#f5d5a0"
+            lbl = "ดินพื้นทาง (Subgrade)"
+            thick_txt = f"MR={MR_sg:,.0f} psi"
+            d_lbl = ""
+        else:
+            css = r["css"]
+            fc  = color_map.get(css, {"fill":"#444","line":"#666"})["fill"]
+            lc  = color_map.get(css, {"fill":"#444","line":"#666"})["line"]
+            tc  = text_colors.get(css, "#ffffff")
+            lbl = r["lbl"]
+            thick_txt = f"{r['D_cm']:.1f} cm"
+            d_lbl = d_labels[i] if i < len(d_labels) else f"D{i+1}"
+
+        # Layer rectangle
+        shapes.append(dict(
+            type="rect", x0=slab_x0, x1=slab_x1, y0=y_bot, y1=y_top,
+            fillcolor=fc, line=dict(color=lc, width=1.5),
+        ))
+
+        y_mid = (y_top + y_bot) / 2
+
+        # Thickness text inside slab (bold, centered)
+        annotations.append(dict(
+            x=(slab_x0+slab_x1)/2, y=y_mid,
+            text=f"<b>{thick_txt}</b>",
+            showarrow=False, font=dict(color=tc, size=15, family="Sarabun"),
+            xanchor="center", yanchor="middle",
+        ))
+
+        # Layer name — LEFT of slab
+        annotations.append(dict(
+            x=slab_x0 - 0.15, y=y_mid,
+            text=lbl, showarrow=False,
+            font=dict(color="#e0e0e0", size=12, family="Sarabun"),
+            xanchor="right", yanchor="middle",
+        ))
+
+        # Dimension arrow + label — RIGHT
+        if not r.get("is_sg"):
+            # Arrow line from y_top to y_bot
+            shapes.append(dict(
+                type="line", x0=arrow_x, x1=arrow_x, y0=y_bot, y1=y_top,
+                line=dict(color="#333333", width=1.5),
+            ))
+            # Top tick
+            shapes.append(dict(
+                type="line", x0=arrow_x-0.15, x1=arrow_x+0.15, y0=y_top, y1=y_top,
+                line=dict(color="#333333", width=1.5),
+            ))
+            # Bottom tick
+            shapes.append(dict(
+                type="line", x0=arrow_x-0.15, x1=arrow_x+0.15, y0=y_bot, y1=y_bot,
+                line=dict(color="#333333", width=1.5),
+            ))
+            # D label italic
+            annotations.append(dict(
+                x=arrow_x+0.35, y=y_mid,
+                text=f"<i><b>{d_lbl}</b></i>",
+                showarrow=False,
+                font=dict(color="#111111", size=18, family="serif"),
+                xanchor="left", yanchor="middle",
+            ))
+
+        y_cur = y_bot  # move down
+
+    # Overall status annotation
+    ok = SN_prov >= SN_req
+    ok_txt  = f"✅ SN={SN_prov:.3f} ≥ {SN_req:.3f}" if ok else f"❌ SN={SN_prov:.3f} < {SN_req:.3f}"
+    ok_col2 = "green" if ok else "red"
+    annotations.append(dict(
+        x=(slab_x0+slab_x1)/2, y=total_h+3,
+        text=f"<b>{ok_txt}</b>",
+        showarrow=False, font=dict(color=ok_col2, size=13, family="Sarabun"),
+        xanchor="center", yanchor="bottom",
+    ))
+
+    fig.update_layout(
+        shapes=shapes, annotations=annotations,
+        xaxis=dict(range=[0, W], showgrid=False, zeroline=False,
+                   showticklabels=False, fixedrange=True),
+        yaxis=dict(range=[-3, total_h+6], showgrid=False, zeroline=False,
+                   showticklabels=False, fixedrange=True),
+        paper_bgcolor="white", plot_bgcolor="white",
+        margin=dict(l=10, r=10, t=20, b=10),
+        height=max(420, int(total_h * 5.5)),
+        showlegend=False,
+    )
+    return fig
+
+
+def make_layer_diagram_rigid(D_des_cm, D_des_in, cgrade, Sc_mpa, Ec_mpa,
+                              use_base, btype, base_cm, dk,
+                              k_sg, k_eff, MR_sg, ratio, W18_cap, W18):
+    """สร้างรูปหน้าตัดผิวทางคอนกรีต แบบเดียวกับภาพตัวอย่าง"""
+    layers = []
+    layers.append({"lbl": f"แผ่นคอนกรีต PCC\n{cgrade.split('—')[0].strip()}",
+                   "h": D_des_cm, "fill":"#4a4a5a","line":"#888","tc":"#ffffff",
+                   "thick": f"{D_des_cm:.1f} cm  ({D_des_in:.2f}\")",
+                   "d":"D"})
+    if use_base:
+        layers.append({"lbl": btype.split("(")[0].strip(),
+                       "h": base_cm, "fill":"#4a7a4a","line":"#6a9a6a","tc":"#ffffff",
+                       "thick": f"{base_cm} cm  (+{dk} pci)",
+                       "d":"Base"})
+    layers.append({"lbl":"ดินพื้นทาง (Subgrade)","h":20,
+                   "fill":"#5a3a1a","line":"#8a5a3a","tc":"#f5d5a0",
+                   "thick":f"k={k_sg:.0f} pci","d":"","is_sg":True})
+
+    total_h = sum(l["h"] for l in layers)
+    W = 10; slab_x0 = 1.5; slab_x1 = 7.0; arrow_x = 8.2
+
+    shapes=[]; annotations=[]
+    y_cur = total_h
+
+    for i, ly in enumerate(layers):
+        h = ly["h"]
+        y_top = y_cur; y_bot = y_cur - h
+        y_mid = (y_top + y_bot)/2
+
+        shapes.append(dict(type="rect",x0=slab_x0,x1=slab_x1,y0=y_bot,y1=y_top,
+                           fillcolor=ly["fill"],line=dict(color=ly["line"],width=1.5)))
+
+        annotations.append(dict(x=(slab_x0+slab_x1)/2,y=y_mid,
+            text=f"<b>{ly['thick']}</b>",showarrow=False,
+            font=dict(color=ly["tc"],size=14,family="Sarabun"),
+            xanchor="center",yanchor="middle"))
+
+        lbl_lines = ly["lbl"].replace("\n","<br>")
+        annotations.append(dict(x=slab_x0-0.15,y=y_mid,
+            text=lbl_lines,showarrow=False,
+            font=dict(color="#e0e0e0",size=12,family="Sarabun"),
+            xanchor="right",yanchor="middle"))
+
+        if not ly.get("is_sg") and ly["d"]:
+            d_txt = "<i><b>D</b></i>" if ly["d"]=="D" else f"<i><b>{ly['d']}</b></i>"
+            shapes += [
+                dict(type="line",x0=arrow_x,x1=arrow_x,y0=y_bot,y1=y_top,
+                     line=dict(color="#333",width=1.5)),
+                dict(type="line",x0=arrow_x-.15,x1=arrow_x+.15,y0=y_top,y1=y_top,
+                     line=dict(color="#333",width=1.5)),
+                dict(type="line",x0=arrow_x-.15,x1=arrow_x+.15,y0=y_bot,y1=y_bot,
+                     line=dict(color="#333",width=1.5)),
+            ]
+            annotations.append(dict(x=arrow_x+.35,y=y_mid,text=d_txt,
+                showarrow=False,font=dict(color="#111",size=22,family="serif"),
+                xanchor="left",yanchor="middle"))
+
+        y_cur = y_bot
+
+    ok = ratio >= 1.0
+    ok_txt = f"✅ D={D_des_cm:.0f}cm  Ratio={ratio:.3f}" if ok else f"❌ Ratio={ratio:.3f} < 1.00"
+    annotations.append(dict(x=(slab_x0+slab_x1)/2,y=total_h+3,
+        text=f"<b>{ok_txt}</b>",showarrow=False,
+        font=dict(color="green" if ok else "red",size=13,family="Sarabun"),
+        xanchor="center",yanchor="bottom"))
+
+    fig = go.Figure()
+    fig.update_layout(
+        shapes=shapes,annotations=annotations,
+        xaxis=dict(range=[0,W],showgrid=False,zeroline=False,showticklabels=False,fixedrange=True),
+        yaxis=dict(range=[-3,total_h+7],showgrid=False,zeroline=False,showticklabels=False,fixedrange=True),
+        paper_bgcolor="white",plot_bgcolor="white",
+        margin=dict(l=10,r=10,t=20,b=10),
+        height=max(380, int(total_h*5.5)),
+        showlegend=False,
+    )
+    return fig
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # MAIN
 # ═══════════════════════════════════════════════════════════════════════════════
 if is_flex:
@@ -499,79 +714,62 @@ with tabs[0]:
             📐 รอยต่อตัดลึก: {D_des_cm/3:.1f}–{D_des_cm/4:.1f} cm
             </div>""", unsafe_allow_html=True)
 
-    # ── Right: Cross-section diagram ──────────────────────────────────────────
+    # ── Right: Cross-section diagram (style like reference image) ─────────────
     with col_r:
         st.markdown("### 🏗️ หน้าตัดโครงสร้างทาง")
 
         if is_flex:
-            ok_col = "#4caf50" if ok_f else "#f44336"
-            ok_lab = "✅ ผ่านการออกแบบ" if ok_f else "❌ SN ไม่เพียงพอ"
-            html   = '<div style="background:#0a0f1a;border:1px solid #1e3a5f;border-radius:10px;padding:14px;font-family:\'IBM Plex Mono\',monospace;">'
-            html  += '<div style="color:#7ab3d4;font-size:.68rem;text-align:center;margin-bottom:8px;letter-spacing:1.5px;">FLEXIBLE PAVEMENT CROSS-SECTION</div>'
-            for r in flex_results:
-                if not r["use"] or r["D_cm"]==0: continue
-                html += f'<div class="lb {r["css"]}"><span>{r["em"]} {r["lbl"]}</span><span><b>{r["D_cm"]:.1f}cm</b></span></div>'
-                html += f'<div style="text-align:center;color:#333;font-size:.63rem;">a={r["a"]:.2f} m={r["m"]:.2f} SN={r["SN_c"]:.3f}</div>'
-            html += f'<div class="lb lb-sg"><span>🟤 Subgrade</span><span>MR={MR_sg:,.0f} psi</span></div>'
-            html += f'<hr style="border-color:#1e3a5f;margin:8px 0;">'
-            html += f'<div style="display:flex;justify-content:space-between;color:#7ab3d4;font-size:.78rem;"><span>รวม <b style="color:#c8f5c8">{total_cm:.1f} cm</b></span><span>SN=<b style="color:{ok_col}">{SN_prov:.3f}</b></span></div>'
-            html += f'<div style="text-align:center;color:{ok_col};font-weight:700;margin-top:6px;">{ok_lab}</div>'
-            html += f'<div style="text-align:center;color:#4a7a9b;font-size:.68rem;">SN required={SN_req:.3f}</div></div>'
-            st.markdown(html, unsafe_allow_html=True)
+            fig_cs = make_layer_diagram_flex(flex_results, SN_req, SN_prov, MR_sg)
+            st.plotly_chart(fig_cs, use_container_width=True)
 
-            # SN donut
+            # SN donut below diagram
             active = [r for r in flex_results if r["use"] and r["SN_c"]>0]
             if active:
                 fig_p = go.Figure(go.Pie(
                     labels=[r["lbl"] for r in active],
                     values=[r["SN_c"] for r in active], hole=0.55,
-                    marker_colors=["#c8a020","#8a7020","#4a7a4a","#4a4a8a","#7a4a6a"][:len(active)],
-                    texttemplate="%{label}<br><b>%{value:.3f}</b>",
+                    marker_colors=["#555555","#5a8a9a","#7a5a3a","#d4a020","#f0e060"][:len(active)],
+                    texttemplate="%{label}<br><b>SN=%{value:.3f}</b>",
+                    textfont=dict(size=11),
                 ))
                 fig_p.update_layout(
-                    template="plotly_dark", paper_bgcolor="#0d1117",
-                    font=dict(family="Sarabun",color="#7ab3d4"),height=280,showlegend=False,
-                    annotations=[dict(text=f"SN<br>{SN_prov:.3f}",x=.5,y=.5,
-                                      font_size=14,showarrow=False,font_color="#c8f5c8")],
-                    margin=dict(l=10,r=10,t=10,b=10))
+                    title=dict(text="สัดส่วน SN แต่ละชั้น",
+                               font=dict(size=13,color="#555"),x=0.5),
+                    paper_bgcolor="white", plot_bgcolor="white",
+                    font=dict(family="Sarabun",color="#333"),
+                    height=300, showlegend=False,
+                    annotations=[dict(text=f"SN<br><b>{SN_prov:.3f}</b>",
+                                      x=.5,y=.5,font_size=14,
+                                      showarrow=False,font_color="#222")],
+                    margin=dict(l=10,r=10,t=40,b=10))
                 st.plotly_chart(fig_p, use_container_width=True)
 
         else:
-            ok_col = "#4caf50" if ok_r else "#f44336"
-            ok_lab = "✅ ผ่านการออกแบบ" if ok_r else "❌ ไม่เพียงพอ"
-            slab_h = max(80, int(D_des_cm*3))
-            html  = '<div style="background:#0a0810;border:1px solid #3a1a5e;border-radius:10px;padding:14px;font-family:\'IBM Plex Mono\',monospace;">'
-            html += '<div style="color:#b07ad4;font-size:.68rem;text-align:center;margin-bottom:8px;letter-spacing:1.5px;">RIGID PAVEMENT CROSS-SECTION</div>'
-            html += '<div style="text-align:center;color:#8a6aaa;font-size:.72rem;margin-bottom:4px;">⬇ Wheel Load ⬇</div>'
-            html += f'<div class="lb lb-pcc" style="height:{slab_h}px;flex-direction:column;justify-content:center;text-align:center;gap:2px;">'
-            html += f'<div style="font-size:.88rem;font-weight:700;">🪨 แผ่นคอนกรีต PCC</div>'
-            html += f'<div style="font-size:.72rem;color:#a090c8;">{cgrade.split("—")[0].strip()}</div>'
-            html += f'<div style="font-size:1rem;font-weight:700;color:#e8c8ff;">{D_des_cm:.0f} cm ({D_des_in:.2f}")</div>'
-            html += f'<div style="font-size:.65rem;color:#7a6a9a;">Sc={Sc_mpa:.1f}MPa | Ec={Ec_mpa:,}MPa</div></div>'
-            if use_base:
-                html += f'<div class="lb lb-base"><span>🟢 {btype.split("(")[0].strip()}</span><span><b>{base_cm}cm</b> (+{dk}pci)</span></div>'
-            html += f'<div class="lb lb-sg"><span>🟤 Subgrade</span><span>k={k_sg:.0f}pci</span></div>'
-            html += f'<hr style="border-color:#2a1a3e;margin:8px 0;">'
-            html += f'<div style="display:flex;justify-content:space-between;color:#b07ad4;font-size:.78rem;"><span>k eff=<b style="color:#e8c8ff">{k_eff:.0f}pci</b></span><span>Ratio=<b style="color:{ok_col}">{ratio:.3f}</b></span></div>'
-            html += f'<div style="text-align:center;color:{ok_col};font-weight:700;margin-top:6px;">{ok_lab}</div>'
-            html += f'<div style="text-align:center;color:#4a2a7e;font-size:.68rem;">D required={D_req_cm:.2f}cm | D design={D_des_cm:.0f}cm</div></div>'
-            st.markdown(html, unsafe_allow_html=True)
+            fig_cs = make_layer_diagram_rigid(
+                D_des_cm, D_des_in, cgrade, Sc_mpa, Ec_mpa,
+                use_base, btype, base_cm, dk,
+                k_sg, k_eff, MR_sg, ratio, W18_cap, W18)
+            st.plotly_chart(fig_cs, use_container_width=True)
 
-            # Gauge
+            # Gauge below diagram
             fig_g = go.Figure(go.Indicator(
                 mode="gauge+number", value=ratio,
-                title={"text":"Capacity Ratio","font":{"color":"#b07ad4","size":11}},
-                number={"valueformat":".3f","font":{"color":"#e8c8ff"}},
-                gauge={"axis":{"range":[0,2.5],"tickcolor":"#5a3a8a"},
-                       "bar":{"color":"#4caf50" if ratio>=1 else "#f44336"},
-                       "bgcolor":"#1a0a2e","bordercolor":"#3a1a5e",
-                       "steps":[{"range":[0,1],"color":"#2a0a1e"},
-                                 {"range":[1,2.5],"color":"#0d2a0d"}],
-                       "threshold":{"line":{"color":"#f0d060","width":3},"thickness":.8,"value":1.0}}
+                title={"text":"Capacity Ratio (W18_cap / W18_design)",
+                       "font":{"color":"#555","size":11}},
+                number={"valueformat":".3f","font":{"color":"#222","size":24}},
+                gauge={"axis":{"range":[0,2.5],"tickcolor":"#aaa",
+                               "tickfont":{"color":"#555"}},
+                       "bar":{"color":"#2d8a2d" if ratio>=1 else "#c0392b"},
+                       "bgcolor":"#f5f5f5","bordercolor":"#ccc","borderwidth":1,
+                       "steps":[{"range":[0,1],"color":"#fde8e8"},
+                                 {"range":[1,2.5],"color":"#e8fde8"}],
+                       "threshold":{"line":{"color":"#e67e22","width":3},
+                                    "thickness":.8,"value":1.0}}
             ))
-            fig_g.update_layout(template="plotly_dark",paper_bgcolor="#0a0810",
-                                font=dict(family="Sarabun",color="#b07ad4"),
-                                height=220,margin=dict(l=20,r=20,t=40,b=10))
+            fig_g.update_layout(
+                paper_bgcolor="white",
+                font=dict(family="Sarabun",color="#333"),
+                height=230, margin=dict(l=20,r=20,t=50,b=10))
             st.plotly_chart(fig_g, use_container_width=True)
 
 
